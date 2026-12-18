@@ -1,0 +1,29 @@
+name: Fersau Cloud Monitor
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: fersau-a1
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  capacity:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && vars.ENABLED == 'YES'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python -m pip install --quiet oci==2.193.0
+      - run: python monitor.py
+        env:
+          OCI_SETTINGS: ${{ secrets.OCI_SETTINGS }}
+          OCI_API_KEY: ${{ secrets.OCI_API_KEY }}
+          AUTO: ${{ vars.AUTO }}
+          GH_TOKEN: ${{ github.token }}
+          WRITE_KEY: ${{ secrets.WRITE_KEY }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
