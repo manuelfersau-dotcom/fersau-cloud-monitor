@@ -56,14 +56,16 @@ def report(state):
             state.encode(),
             {
                 "Authorization": "Bearer " + E["WRITE_KEY"],
+                "Content-Type": "text/plain",
+                "User-Agent": "FersauMonitor",
                 "X-Auto": str(int(E.get("AUTO") == "YES")),
                 "X-Telegram": str(int(tg)),
             },
         )
         with net.urlopen(req, timeout=15) as r:
             notify = json.load(r)["notify"] is True
-    except Exception:
-        print("Aviso: panel sin actualizar")
+    except Exception as exc:
+        print("Aviso: panel sin actualizar", type(exc).__name__, getattr(exc, "code", ""))
     if tg and notify:
         try:
             text = NAME + " · " + messages[state] + "\nSantiago · A1 · 2 OCPU · 12 GB"
