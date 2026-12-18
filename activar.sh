@@ -12,7 +12,7 @@ if [[ ${1:-} == pausa ]]; then
   exit
 fi
 if [[ ${1:-} == telegram ]]; then
-python3 - <<'PY'
+python3 /dev/fd/3 3<<'PY'
 import getpass,urllib.request as net,json,secrets,subprocess,re
 token=getpass.getpass('Token de tu bot personal de BotFather (oculto): ').strip()
 if not re.fullmatch(r'[0-9]+:[a-zA-Z0-9_-]+',token):raise SystemExit('Formato inválido')
@@ -21,6 +21,7 @@ def call(method):
   with net.urlopen('https://api.telegram.org/bot'+token+'/'+method,timeout=15) as r:return json.load(r)['result']
  except Exception:raise SystemExit('Telegram no respondió. Verifica el token y usa un bot exclusivo sin webhook.')
 bot=call('getMe')['username']
+if bot.lower()!='fersaucloudmonitorbot':raise SystemExit('El token pertenece a otro bot. Usa FersauCloudMonitorBot.')
 nonce='fersau-'+secrets.token_hex(10)
 print('Envía desde tu cuenta en el chat privado https://t.me/'+bot+' el siguiente mensaje:')
 print(nonce)
