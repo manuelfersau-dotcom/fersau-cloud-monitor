@@ -1,0 +1,20 @@
+import fs from 'node:fs'
+import {build} from 'esbuild'
+const read=f=>fs.readFileSync(f,'utf8')
+let raw=read('template.html')
+let page=raw.split('<script>')[0].replace('<title>', '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/192.png"><meta name="theme-color" content="#07131e"><title>').replace('</style>',`
+#login{max-width:530px;margin:32px auto 15px}#open{display:flex;justify-content:center;align-items:center;gap:9px;width:100%;margin:18px 0}label{color:#cee3ee;font-size:14px}input[type=checkbox]{min-width:0;accent-color:#60e6cd;vertical-align:middle;width:18px;height:18px}details{border-top:1px solid #355668;margin-top:20px;padding-top:16px}summary{cursor:pointer;color:#80eedc}#register,#manage,#install,.item{margin-top:12px}#ref{letter-spacing:1px;color:#60e6cd;font:20px monospace;margin:12px 0}#msg{text-align:center}.item{padding:12px 0;border-top:1px solid #365568}button:disabled{opacity:.6}button[hidden]{display:none!important}#install{font-size:14px}#intro{text-align:center;font-size:13px}#pending{padding-top:15px}</style>`)
+page=page.slice(0,page.indexOf('<section id="login"'))+`<section id="login"><small>ACCESO PRIVADO · 2.2</small><h2>Entrar al monitor</h2><p>Usa la huella, el rostro o el PIN de tu dispositivo.</p>
+<button id="open"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="5"/><path d="M12 12L21 21M17 17l3-3M14 14l3-3"/></svg>Entrar con llave de acceso</button>
+<label><input id="remember" type="checkbox"> Recordarme 30 días en este dispositivo</label>
+<details open><summary>Clave del panel o primer registro</summary><form><input id="secret" type=password placeholder="Clave del panel" aria-label="Clave del panel" required autocomplete=current-password><button>Consultar</button></form>
+<p>Para registrar una llave, entra primero con tu clave habitual.</p></details></section>`+page.slice(page.indexOf('<p id="msg"'))
+page=page.replace('<div id="cards">',`<section id="registerBox"><small>SEGURIDAD</small><h2>Accede sin escribir tu clave</h2><p>Guarda una llave de acceso con el gestor de tu dispositivo. Requiere aprobación del propietario.</p><button id="register">Registrar llave de acceso</button>
+<div hidden id="pending"><p>Envía solo este identificador a tu conversación de Fersau en ChatGPT para aprobar la llave. Válido durante 24 horas.</p><strong id="ref"></strong><button id="copy" class="alt">Copiar identificador</button><p>Tras la aprobación, pulsa Salir y entra con la llave.</p></div></section>
+<button hidden class="alt" id="manage">Gestionar llaves</button><div id="keys"></div><div id="cards">`)
+page=page.replace('</main>',`<div id="intro"><button class="alt" id="install" hidden>Instalar Fersau Cloud</button><p>También puedes usar el menú del navegador para añadir a inicio.</p></div></main>`)+`<script src="/pass.js"></script><script src="/ui.js"></script></body></html>`
+let assets={'/pass.js':['text/javascript',read('node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js')],'/ui.js':['text/javascript',raw.split('<script>')[1].split('async function read()')[0]+read('client.js')],'/sw.js':['text/javascript',"self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',()=>{})"]}
+let icons=[192,512].map(n=>{let src='/'+n+'.png';assets[src]=['image/png',read('icon'+n+'.b64').trim()];return {src,sizes:n+'x'+n,type:'image/png',purpose:'any'}})
+assets['/manifest.webmanifest']=['application/manifest+json',JSON.stringify({id:'/',name:'Fersau Cloud Monitor',short_name:'Fersau',lang:'es',start_url:'/',scope:'/',display:'standalone',background_color:'#07131e',theme_color:'#07131e',icons})]
+fs.writeFileSync('assets.mjs','export const page='+JSON.stringify(page)+',assets='+JSON.stringify(assets))
+await build({entryPoints:['auth.mjs'],bundle:true,minify:true,format:'esm',platform:'browser',outfile:'out.mjs'})
