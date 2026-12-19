@@ -1,6 +1,9 @@
 name: Fersau Backup D1
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
+      timezone: 'America/Santiago'
 permissions:
   contents: read
 concurrency:
