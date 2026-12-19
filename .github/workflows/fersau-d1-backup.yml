@@ -1,0 +1,92 @@
+name: Fersau Backup D1
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fersau-d1-backup
+  cancel-in-progress: false
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Exportar y verificar
+        env:
+          CF_TOKEN: ${{ secrets.CF_D1_BACKUP_TOKEN }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/d1-backup"
+          cd "$RUNNER_TEMP/d1-backup"
+          python3 - <<'PY'
+          import os,json,time,urllib.request,sqlite3,zipfile
+          from pathlib import Path
+          token=os.environ["CF_TOKEN"]
+          if not token: raise SystemExit("Falta token")
+          account="c02376a31a0336855fc95d57850ca0bf"
+          bases={"agatha-assistant":"6d57182b-4db1-4ad6-bde4-5d8cb844e481","las-patitas-de-agatha":"c748e1c3-c3a4-4ba0-b07f-5034eed2b922","decoburbuja":"64cdcc6e-7dc5-4325-a966-01f06c0451e2"}
+          with zipfile.ZipFile("backup.zip","w",zipfile.ZIP_DEFLATED) as z:
+              for name,db in bases.items():
+                  url=f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{db}/export"
+                  body={"output_format":"polling"}
+                  for _ in range(120):
+                      req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={"Authorization":f"Bearer {token}","Content-Type":"application/json"},method="POST")
+                      with urllib.request.urlopen(req,timeout=60) as response: data=json.load(response)
+                      if not data.get("success"): raise RuntimeError("Exportacion fallida")
+                      r=data["result"]
+                      if r["status"]=="complete":
+                          try:
+                              with urllib.request.urlopen(r["result"]["signed_url"],timeout=120) as response: sql=response.read()
+                          except Exception:
+                              raise RuntimeError("Descarga fallida") from None
+                          if not sql: raise RuntimeError("SQL vacio")
+                          with sqlite3.connect(":memory:") as conn:
+                              conn.executescript(sql.decode("utf-8"))
+                              if conn.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]: raise RuntimeError("Integridad fallida")
+                          z.writestr(name+".sql",sql)
+                          print(name+": OK",flush=True)
+                          break
+                      if r["status"]!="active": raise RuntimeError("Exportacion fallida")
+                      body["current_bookmark"]=r["at_bookmark"]
+                      time.sleep(3)
+                  else: raise RuntimeError("Tiempo agotado")
+          with zipfile.ZipFile("backup.zip") as z:
+              if z.testzip() is not None: raise RuntimeError("ZIP invalido")
+          PY
+      - name: Cifrar y verificar
+        env:
+          BACKUP_PASSWORD: ${{ secrets.BACKUP_PASSWORD }}
+        run: |
+          set -e
+          umask 077
+          test -n "$BACKUP_PASSWORD"
+          cd "$RUNNER_TEMP/d1-backup"
+          printf '%s\n' "$BACKUP_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --symmetric --cipher-algo AES256 --output backup.zip.gpg backup.zip
+          printf '%s\n' "$BACKUP_PASSWORD" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --decrypt --output verify.zip backup.zip.gpg
+          cmp backup.zip verify.zip
+          rm -f backup.zip verify.zip
+      - name: Guardar respaldo cifrado
+        uses: actions/upload-artifact@v4
+        with:
+          name: fersau-d1-${{ github.run_id }}
+          path: ${{ runner.temp }}/d1-backup/backup.zip.gpg
+          retention-days: 30
+          if-no-files-found: error
+      - name: Limpiar temporales
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/d1-backup"
+      - name: Notificar Telegram
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+          STATUS: ${{ job.status }}
+        run: |
+          python3 - <<'PY'
+          import os,urllib.request,urllib.parse
+          try:
+              body=urllib.parse.urlencode({"chat_id":os.environ["TG_CHAT"],"text":"Fersau Backup D1: "+os.environ["STATUS"]+" | "+os.environ["GITHUB_SERVER_URL"]+"/"+os.environ["GITHUB_REPOSITORY"]+"/actions/runs/"+os.environ["GITHUB_RUN_ID"]}).encode()
+              with urllib.request.urlopen("https://api.telegram.org/bot"+os.environ["TG_TOKEN"]+"/sendMessage",data=body,timeout=30) as r: pass
+          except Exception:
+              raise SystemExit("No se pudo enviar aviso Telegram")
+          PY
