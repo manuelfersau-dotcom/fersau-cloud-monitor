@@ -1,0 +1,40 @@
+const bytes=s=>new TextEncoder().encode(s)
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)))
+const alg="RSASSA-PKCS1-v1_5"
+async function query(e,c){
+ const host="iaas.sa-santiago-1.oraclecloud.com",path="/20160918/computeCapacityReports"
+ const shape="VM.Standard.A1.Flex"
+ const body=JSON.stringify({compartmentId:c.root,availabilityDomain:c.ad,shapeAvailabilities:[{instanceShape:shape,instanceShapeConfig:{ocpus:2,memoryInGBs:12}}]})
+ const digest=b64(await crypto.subtle.digest("SHA-256",bytes(body)))
+ const date=new Date().toUTCString()
+ const headers={"x-date":date,"x-content-sha256":digest,"content-type":"application/json","content-length":String(bytes(body).length)}
+ const fields={"(request-target)":"post "+path,host,...headers}
+ const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(e.PRIVATE_KEY),x=>x.charCodeAt(0)),{name:alg,hash:"SHA-256"},false,["sign"])
+ const sig=b64(await crypto.subtle.sign(alg,key,bytes(Object.entries(fields).map(([k,v])=>k+": "+v).join("\n"))))
+ headers.authorization='Signature version="1",keyId="'+[c.root,c.user,c.fp].join('/')+'",algorithm="rsa-sha256",headers="'+Object.keys(fields).join(' ')+'",signature="'+sig+'"'
+ const r=await fetch("https://"+host+path,{method:"POST",headers,body,redirect:"error",signal:AbortSignal.timeout(18000)})
+ if(!r.ok)return "HTTP "+r.status
+ const a=(await r.json()).shapeAvailabilities?.find(x=>x.instanceShape===shape)
+ return ({AVAILABLE:"READY",OUT_OF_HOST_CAPACITY:"WAIT"})[a?.availabilityStatus]||"UNKNOWN"
+}
+export default {async scheduled(event,e){
+ if(!e.CONFIG)return
+ const c=JSON.parse(e.CONFIG), now=Date.now(), prev=await e.LOG.get("fast","json")||{}
+ if(prev.next>now+5000)return
+ const last=(await e.LOG.get("hist","json"))?.[0]
+ if(["RUNNING","EXISTS","ACCEPTED","STOP","LIMIT","LOCKED"].includes(last?.s))return
+ let state
+ try{state=await query(e,c)}catch{state="ERROR"}
+ const ok=["READY","WAIT"].includes(state)
+ const delay=ok?120000:Math.min(3600000,2*(prev.delay||120000))
+ let sent=prev.sent||0
+ if(state==="READY"&&last?.auto&&e.DISPATCH&&now-sent>900000){
+  try{
+   const r=await fetch("https://api.github.com/repos/manuelfersau-dotcom/fersau-cloud-monitor/actions/workflows/monitor.yml/dispatches",{method:"POST",headers:{"User-Agent":"Fersau","Authorization":"Bearer "+e.DISPATCH,"Content-Type":"application/json"},body:JSON.stringify({ref:"main"}),redirect:"error",signal:AbortSignal.timeout(10000)})
+   if(r.ok)sent=now
+  }catch{}
+ }
+ const samples=(prev.samples||[]).filter(x=>now-x[0]<86400000)
+ samples.push([now,state])
+ await e.LOG.put("fast",JSON.stringify({state,t:now,next:now+delay,delay,sent,samples}))
+}}
