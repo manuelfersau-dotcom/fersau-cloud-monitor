@@ -36,13 +36,30 @@ export default {async scheduled(event,e){
  const ok=["READY","WAIT"].includes(state)
  const delay=ok?120000:Math.min(3600000,2*(prev.delay||120000))
  let sent=prev.sent||0
- if(state==="READY"&&last?.auto&&e.DISPATCH&&now-sent>900000){
-  try{
-   const r=await fetch("https://api.github.com/repos/manuelfersau-dotcom/fersau-cloud-monitor/actions/workflows/monitor.yml/dispatches",{method:"POST",headers:{"User-Agent":"Fersau","Authorization":"Bearer "+e.DISPATCH,"Content-Type":"application/json"},body:JSON.stringify({ref:"main"}),redirect:"error",signal:AbortSignal.timeout(10000)})
-   if(r.ok)sent=now
-  }catch{}
+ let link={status:"NO_TOKEN"}
+ if(e.DISPATCH){
+  const mark=b64(await crypto.subtle.digest("SHA-256",bytes(e.DISPATCH))).slice(0,16)
+  link=prev.link?.mark===mark?prev.link:{mark}
+  const test=!link.verified
+  const launch=state==="READY"&&last?.auto===true&&now-sent>900000
+  if((test||launch)&&now>=(link.retry||0)){
+   const url="https://api.github.com/repos/manuelfersau-dotcom/fersau-cloud-monitor/actions/workflows/monitor.yml/dispatches"
+   const req={ref:"main",inputs:{check_only:test}}
+   const controller=new AbortController()
+   const timer=setTimeout(()=>controller.abort(),15000)
+   try{
+    const r=await fetch(url,{method:"POST",headers:{"User-Agent":"Fersau","Authorization":"Bearer "+e.DISPATCH,"Content-Type":"application/json"},body:JSON.stringify(req),redirect:"manual",signal:controller.signal})
+    link.status=(test?"TEST_":"LAUNCH_")+r.status
+    if(r.ok){
+     link.verified=true
+     link.retry=0
+     if(!test)sent=now
+    }else link.retry=now+([401,403,404,422].includes(r.status)?3600000:300000)
+   }catch{link.status="NETWORK";link.retry=now+900000}
+   finally{clearTimeout(timer)}
+  }
  }
  const samples=(prev.samples||[]).filter(x=>now-x[0]<86400000)
  samples.push([now,state])
- await e.LOG.put("fast",JSON.stringify({state,t:now,next:now+delay,delay,sent,samples}))
+ await e.LOG.put("fast",JSON.stringify({state,t:now,next:now+delay,delay,sent,link,samples}))
 }}
