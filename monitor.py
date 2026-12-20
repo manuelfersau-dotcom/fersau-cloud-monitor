@@ -108,9 +108,27 @@ def audit(c, limits, s):
         result = c.create_compute_capacity_report(m.CreateComputeCapacityReportDetails(
             compartment_id=root, availability_domain=s["ad"], shape_availabilities=[spec]
         )).data.shape_availabilities
-        print(shape, next(x.availability_status for x in result if x.instance_shape == shape))
+        status = next(x.availability_status for x in result if x.instance_shape == shape)
+        print(shape, status)
     except Exception as e:
         print(shape, "sin datos", getattr(e, "status", None), getattr(e, "code", None))
+        return
+    if status == "AVAILABLE" and E.get("TG_TOKEN") and E.get("TG_CHAT"):
+        try:
+            req = net.Request(
+                "https://api.telegram.org/bot" + E["TG_TOKEN"] + "/sendMessage",
+                json.dumps(dict(chat_id=E["TG_CHAT"], text=(
+                    "FERSAU · Santiago · Oracle informa capacidad AMD Micro. "
+                    "Cupo sin reservar. Verifica disponibilidad y cuota gratuita "
+                    "antes de crear la máquina. La búsqueda A1 continúa."
+                ))).encode(),
+                {"Content-Type": "application/json"},
+            )
+            with net.urlopen(req, timeout=10) as response:
+                if not json.load(response)["ok"]:
+                    raise ValueError()
+        except Exception:
+            print("Aviso: no se pudo enviar la alerta AMD")
 
 
 def run(c, limits, settings, auto):
