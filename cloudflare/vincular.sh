@@ -24,13 +24,49 @@ ad=$(jq -r '.data[0].name' <<<"$info")
 [[ $root == ocid1.tenancy.* && $ad == *:SA-SANTIAGO-1-AD-1 ]] || exit 1
 name=FersauCapacityCF
 desc="FERSAU Cloudflare Santiago capacity reports only"
-echo "Creando identidad exclusiva de consulta"
-gid=$(oci iam group create --name "$name" --description "$desc" --query data.id --raw-output)
-uid=$(oci iam user create --name "$name" --description "$desc" --query data.id --raw-output)
-oci iam group add-user --group-id "$gid" --user-id "$uid" >/dev/null
+echo "Reanudando configuración de FersauCapacityCF"
+lookup() {
+  oci iam "$1" list --compartment-id "$root" --all |
+  jq -ser --arg n "$name" --arg d "$desc" '
+    [.[0].data[]? | select(.name==$n or .name==("Default/"+$n))] |
+    if length==0 then "NEW"
+    elif length==1 and .[0].description==$d then .[0].id
+    else error("Identidad existente distinta. Revisa IAM.") end'
+}
+gid=$(lookup group)
+if [[ $gid == NEW ]]; then
+  gid=$(oci iam group create --name "$name" --description "$desc" --query data.id --raw-output)
+fi
+uid=$(lookup user)
+if [[ $uid == NEW ]]; then
+  read -r -p "Correo que controlas para el usuario de Oracle: " email
+  [[ $email =~ ^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$ ]] || { echo "Correo inválido"; exit 1; }
+  uid=$(oci iam user create --name "$name" --description "$desc" --email "$email" --query data.id --raw-output)
+  unset email
+fi
+[[ $uid == ocid1.user.* && $gid == ocid1.group.* ]] || exit 1
+members=$(oci iam group list-users --group-id "$gid" --all)
+if [[ $(jq -s '.[0].data|length' <<<"$members") == 0 ]]; then
+  oci iam group add-user --group-id "$gid" --user-id "$uid" >/dev/null
+else
+  jq -e --arg u "$uid" '(.data|length)==1 and .data[0].id==$u' <<<"$members" >/dev/null || { echo "Grupo con otros miembros"; exit 1; }
+fi
 rules=$(jq -cn --arg rule "Allow group id $gid to manage all-resources in tenancy where all {request.permission = 'COMPUTE_CAPACITY_REPORT_CREATE', request.operation = 'CreateComputeCapacityReport', request.region = 'SCL'}" '[$rule]')
-oci iam policy create --compartment-id "$root" --name "$name" --description "$desc" --statements "$rules" >/dev/null
-fp=$(oci iam user api-key upload --user-id "$uid" --key-file "$dir/key.pem" --query data.fingerprint --raw-output)
+pid=$(lookup policy)
+if [[ $pid == NEW ]]; then
+  oci iam policy create --compartment-id "$root" --name "$name" --description "$desc" --statements "$rules" >/dev/null
+else
+  oci iam policy get --policy-id "$pid" | jq -e --argjson r "$rules" '.data.statements==$r' >/dev/null || { echo "Política diferente"; exit 1; }
+fi
+fp=$(openssl pkey -pubin -in "$dir/key.pem" -outform DER | openssl md5 -c | awk '{print $NF}')
+keys=$(oci iam user api-key list --user-id "$uid" --all)
+if ! jq -e --arg f "$fp" 'any(.data[]; .fingerprint==$f)' <<<"$keys" >/dev/null; then
+  fp=$(oci iam user api-key upload --user-id "$uid" --key-file "$dir/key.pem" --query data.fingerprint --raw-output)
+fi
 jq -cn --arg root "$root" --arg user "$uid" --arg ad "$ad" --arg fp "$fp" '{root:$root,user:$user,ad:$ad,fp:$fp}' > "$dir/config"
+if gh api "repos/$repo/contents/cloudflare/identity.json" --jq .content 2>/dev/null | base64 -d | cmp -s - "$dir/config"; then
+  echo "VINCULACIÓN PREPARADA"
+  exit 0
+fi
 gh api -X PUT "repos/$repo/contents/cloudflare/identity.json" -f message="Registrar identificadores OCI de consulta sin claves privadas" -f content="$(base64 -w0 "$dir/config")" >/dev/null
 echo "VINCULACIÓN PREPARADA"
