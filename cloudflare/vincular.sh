@@ -68,7 +68,7 @@ if [[ -z $fp ]]; then
 fi
 [[ $fp =~ ^([[:xdigit:]]{2}:){15}[[:xdigit:]]{2}$ ]] || { echo "Oracle no devolvió una huella válida"; exit 1; }
 jq -cn --arg root "$root" --arg user "$uid" --arg ad "$ad" --arg fp "$fp" '{root:$root,user:$user,ad:$ad,fp:$fp}' > "$dir/config"
-if gh api "repos/$repo/contents/cloudflare/identity.json" --jq .content 2>/dev/null | base64 -d | cmp -s - "$dir/config"; then
+if gh api "repos/$repo/contents/cloudflare/identity.json" -H "Accept: application/vnd.github.raw+json" > "$dir/existing" 2>/dev/null && cmp -s "$dir/existing" "$dir/config"; then
   echo "VINCULACIÓN PREPARADA"
   exit 0
 fi
