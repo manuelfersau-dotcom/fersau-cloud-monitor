@@ -82,6 +82,37 @@ def report(state):
             sys.exit(1)
 
 
+def fits(service, q, minimum):
+    if q.available is None or q.available < minimum or q.used is None:
+        return False
+    if service == "block-storage":
+        return 0 <= q.used <= 200 - minimum
+    return q.used == 0
+
+
+def audit(c, limits, s):
+    root = s["tenancy"]
+    for service, key in [
+        ("block-storage", "total-free-storage-gb-regional"),
+        ("compute", "standard-a1-core-regional-count"),
+        ("compute", "standard-a1-memory-regional-count"),
+    ]:
+        try:
+            q = limits.get_resource_availability(service, key, root).data
+            print(key, "uso", q.used, "disponible", q.available)
+        except Exception as e:
+            print(key, "sin datos", getattr(e, "status", None))
+    shape = "VM.Standard.E2.1.Micro"
+    try:
+        spec = m.CreateCapacityReportShapeAvailabilityDetails(instance_shape=shape)
+        result = c.create_compute_capacity_report(m.CreateComputeCapacityReportDetails(
+            compartment_id=root, availability_domain=s["ad"], shape_availabilities=[spec]
+        )).data.shape_availabilities
+        print(shape, next(x.availability_status for x in result if x.instance_shape == shape))
+    except Exception as e:
+        print(shape, "sin datos", getattr(e, "status", None), getattr(e, "code", None))
+
+
 def run(c, limits, settings, auto):
     root = settings["tenancy"]
     ad = settings["ad"]
@@ -130,7 +161,7 @@ def run(c, limits, settings, auto):
         ("block-storage", "total-free-storage-gb-regional", 80),
     ]:
         q = limits.get_resource_availability(service, k, root).data
-        if q.used != 0 or q.available is None or q.available < minimum:
+        if not fits(service, q, minimum):
             return "LIMIT"
     image = c.get_image(settings["image"]).data
     if image.lifecycle_state != "AVAILABLE" or not image.display_name.startswith(
@@ -199,4 +230,6 @@ if __name__ == "__main__":
         print(type(err).__name__)
         state = "ERROR"
     report(state)
+    if state == "WAIT" and (E.get("GITHUB_ACTIONS") == "true" or E.get("AUDIT") == "YES"):
+        audit(oci.core.ComputeClient(cfg), oci.limits.LimitsClient(cfg), s)
     sys.exit(int(state in ("STOP", "LIMIT", "ERROR", "LOCKED")))
