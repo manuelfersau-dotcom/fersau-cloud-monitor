@@ -1,7 +1,9 @@
 const bytes=s=>new TextEncoder().encode(s)
 const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)))
 const alg="RSASSA-PKCS1-v1_5"
-async function query(e,c){
+let cached
+async function query(e,c,d){
+ d.step="digest"
  const host="iaas.sa-santiago-1.oraclecloud.com",path="/20160918/computeCapacityReports"
  const shape="VM.Standard.A1.Flex"
  const body=JSON.stringify({compartmentId:c.root,availabilityDomain:c.ad,shapeAvailabilities:[{instanceShape:shape,instanceShapeConfig:{ocpus:2,memoryInGBs:12}}]})
@@ -9,22 +11,28 @@ async function query(e,c){
  const date=new Date().toUTCString()
  const headers={"x-date":date,"x-content-sha256":digest,"content-type":"application/json","content-length":String(bytes(body).length)}
  const fields={"(request-target)":"post "+path,host,...headers}
- const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(e.PRIVATE_KEY),x=>x.charCodeAt(0)),{name:alg,hash:"SHA-256"},false,["sign"])
+ d.step="key"
+ const key=cached??=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(e.PRIVATE_KEY),x=>x.charCodeAt(0)),{name:alg,hash:"SHA-256"},false,["sign"])
+ d.step="sign"
  const sig=b64(await crypto.subtle.sign(alg,key,bytes(Object.entries(fields).map(([k,v])=>k+": "+v).join("\n"))))
  headers.authorization='Signature version="1",keyId="'+[c.root,c.user,c.fp].join('/')+'",algorithm="rsa-sha256",headers="'+Object.keys(fields).join(' ')+'",signature="'+sig+'"'
- const r=await fetch("https://"+host+path,{method:"POST",headers,body,redirect:"error",signal:AbortSignal.timeout(18000)})
+ d.step="fetch"
+ delete headers["content-length"]
+ const r=await fetch("https://"+host+path,{method:"POST",headers,body:bytes(body),redirect:"manual"})
  if(!r.ok)return "HTTP "+r.status
+ d.step="json"
  const a=(await r.json()).shapeAvailabilities?.find(x=>x.instanceShape===shape)
  return ({AVAILABLE:"READY",OUT_OF_HOST_CAPACITY:"WAIT"})[a?.availabilityStatus]||"UNKNOWN"
 }
 export default {async scheduled(event,e){
  if(!e.CONFIG)return
  const c=JSON.parse(e.CONFIG), now=Date.now(), prev=await e.LOG.get("fast","json")||{}
- if(prev.next>now+5000)return
+ if(prev.state!=="ERROR fetch TypeError"&&prev.next>now+5000)return
  const last=(await e.LOG.get("hist","json"))?.[0]
  if(["RUNNING","EXISTS","ACCEPTED","STOP","LIMIT","LOCKED"].includes(last?.s))return
  let state
- try{state=await query(e,c)}catch{state="ERROR"}
+ const d={}
+ try{state=await query(e,c,d)}catch(err){state="ERROR "+d.step+" "+err.name+" "+(String(err.message).match(/(network|timeout|failed to fetch|connection|signal|headers|ssl|certificate|invalid|dns|disconnected|internal error)/gi)||[]).join("-")}
  const ok=["READY","WAIT"].includes(state)
  const delay=ok?120000:Math.min(3600000,2*(prev.delay||120000))
  let sent=prev.sent||0
