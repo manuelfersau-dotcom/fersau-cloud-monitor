@@ -3,14 +3,25 @@ on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Verificar enlace sin acceso a Oracle'
+        type: boolean
+        default: false
 concurrency:
-  group: fersau-a1
+  group: ${{ inputs.check_only && 'fersau-test' || 'fersau-a1' }}
   cancel-in-progress: false
 permissions:
   contents: write
 jobs:
+  check:
+    if: inputs.check_only == true
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - run: echo "Enlace verificado sin usar OCI"
   capacity:
-    if: github.ref == 'refs/heads/main' && github.event.repository.private && vars.ENABLED == 'YES'
+    if: inputs.check_only != true && github.ref == 'refs/heads/main' && github.event.repository.private && vars.ENABLED == 'YES'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
