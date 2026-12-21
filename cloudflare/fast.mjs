@@ -28,7 +28,8 @@ export default {async scheduled(event,e){
  if(!e.CONFIG)return
  const c=JSON.parse(e.CONFIG), now=Date.now(), prev=await e.LOG.get("fast","json")||{}
  if(prev.state!=="ERROR fetch TypeError"&&prev.next>now+5000)return
- const last=(await e.LOG.get("hist","json"))?.[0]
+ const history=await e.LOG.get("hist","json")||[]
+ const last=history[0]
  if(["RUNNING","EXISTS","ACCEPTED","STOP","LIMIT","LOCKED"].includes(last?.s))return
  let state
  const d={}
@@ -60,6 +61,22 @@ export default {async scheduled(event,e){
   }
  }
  const samples=(prev.samples||[]).filter(x=>now-x[0]<86400000)
+ // Preserve two-minute Oracle checks, persist stable states every four minutes.
+ const day=new Date(now).toISOString().slice(0,10)
+ const start=Date.parse(day+"T00:00:00Z")
+ const writes=samples.filter(x=>x[0]>=start).length+history.filter(x=>x.t>=start).length+1
+ let quota=prev.quota?.day===day?prev.quota:{day,level:0}
+ const level=[900,750,500].find(n=>writes>=n)||0
+ const notify=level>quota.level&&e.DISPATCH&&now>=(quota.retry||0)
+ if(!notify&&ok&&prev.state===state&&now-prev.t<235000&&prev.sent===sent&&JSON.stringify(prev.link)===JSON.stringify(link))return
+ if(notify){
+   try{
+     const r=await fetch("https://api.github.com/repos/manuelfersau-dotcom/fersau-cloud-monitor/actions/workflows/kv-alert.yml/dispatches",{
+       method:"POST",headers:{"User-Agent":"Fersau","Authorization":"Bearer "+e.DISPATCH,"Content-Type":"application/json"},
+       body:JSON.stringify({ref:"main",inputs:{day,writes:String(writes)}}),redirect:"manual",signal:AbortSignal.timeout(10000)})
+     quota=r.ok?{day,level,status:r.status}:{...quota,status:r.status,retry:now+1800000}
+   }catch{quota={...quota,status:"NETWORK",retry:now+1800000}}
+ }
  samples.push([now,state])
- await e.LOG.put("fast",JSON.stringify({state,t:now,next:now+delay,delay,sent,link,samples}))
+ await e.LOG.put("fast",JSON.stringify({state,t:now,next:now+delay,delay,sent,link,samples,quota,writes}))
 }}
