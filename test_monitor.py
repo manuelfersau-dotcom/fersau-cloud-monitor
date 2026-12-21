@@ -112,3 +112,17 @@ class Tests(unittest.TestCase):
         m.report("READY")
         m.report("READY")
         self.assertEqual(url.call_count, 3)
+
+
+    @patch("builtins.print")
+    def test_capacity_reason(self, log):
+        self.a.availability_status = "UNKNOWN"
+        self.check("STOP")
+        log.assert_called_with("Control detenido:", "estado de capacidad desconocido", flush=True)
+
+    @patch("builtins.print")
+    def test_uncertain_no_retry(self, log):
+        self.c.launch_instance.side_effect = TimeoutError
+        self.assertEqual(m.run(self.c, self.l, self.s, True), "STOP")
+        self.c.launch_instance.assert_called_once()
+        self.assertIn("incierto", log.call_args.args[1])

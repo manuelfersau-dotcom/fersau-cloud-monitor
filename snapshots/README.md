@@ -1,0 +1,1 @@
+Módulos recuperados de Cloudflare el 21 de diciembre de 2026. Conservar como referencia. No incluyen bases de datos, variables de entorno, configuración de enlaces ni secretos administrados. No publicar esta carpeta como contenido estático.

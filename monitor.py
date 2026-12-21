@@ -131,11 +131,16 @@ def audit(c, limits, s):
             print("Aviso: no se pudo enviar la alerta AMD")
 
 
+def stopped(reason):
+    print("Control detenido:", reason, flush=True)
+    return "STOP"
+
+
 def run(c, limits, settings, auto):
     root = settings["tenancy"]
     ad = settings["ad"]
     if not ad.endswith(":SA-SANTIAGO-1-AD-1"):
-        return "STOP"
+        return stopped("dominio inesperado")
 
     def existing():
         return [
@@ -165,12 +170,12 @@ def run(c, limits, settings, auto):
         )
     ).data.shape_availabilities
     if len(res) != 1 or res[0].instance_shape != SHAPE:
-        return "STOP"
+        return stopped("respuesta de capacidad ambigua")
     status = res[0].availability_status
     if status == "OUT_OF_HOST_CAPACITY":
         return "WAIT"
     if status != "AVAILABLE":
-        return "STOP"
+        return stopped("estado de capacidad desconocido")
     if not auto:
         return "READY"
     for service, k, minimum in [
@@ -180,12 +185,13 @@ def run(c, limits, settings, auto):
     ]:
         q = limits.get_resource_availability(service, k, root).data
         if not fits(service, q, minimum):
+            print("Cuota insuficiente:", k, "mínimo", minimum)
             return "LIMIT"
     image = c.get_image(settings["image"]).data
     if image.lifecycle_state != "AVAILABLE" or not image.display_name.startswith(
         "Canonical-Ubuntu-24.04-aarch64-"
     ):
-        return "STOP"
+        return stopped("imagen no aprobada")
     if existing():
         return "EXISTS"
     details = m.LaunchInstanceDetails(
@@ -216,9 +222,9 @@ def run(c, limits, settings, auto):
         )
     except oci.exceptions.ServiceError as err:
         print("Solicitud OCI", err.status, err.code)
-        return "STOP"
+        return stopped("rechazo del servicio OCI")
     except Exception:
-        return "STOP"
+        return stopped("resultado de creación incierto, verificar antes de reintentar")
     return "ACCEPTED"
 
 
