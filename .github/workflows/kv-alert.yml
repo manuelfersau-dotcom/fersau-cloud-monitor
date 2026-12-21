@@ -1,0 +1,44 @@
+name: FerSau · Cuota KV
+on:
+  workflow_dispatch:
+    inputs:
+      writes:
+        description: Escrituras estimadas del monitor
+        required: true
+        type: string
+      day:
+        description: Día UTC
+        required: true
+        type: string
+permissions: {}
+jobs:
+  notify:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Avisar por Telegram
+        env:
+          COUNT: ${{ inputs.writes }}
+          DAY: ${{ inputs.day }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+        run: |
+          python - <<'PY'
+          import os, datetime, json, urllib.request, urllib.parse
+          e = os.environ
+          n = int(e['COUNT'])
+          day = datetime.date.fromisoformat(e['DAY'])
+          if n < 500 or day != datetime.datetime.now(datetime.timezone.utc).date():
+              raise SystemExit('Muestra fuera de rango')
+          msg = f"FerSau Cloud Monitor · KV · {day} UTC\n{n}/1.000 escrituras estimadas ({n/10:.1f} %). Reinicio a las 00:00 UTC. Revisa el consumo total en Cloudflare."
+          with open(e['GITHUB_STEP_SUMMARY'],'a') as f:
+              print(msg,file=f)
+          try:
+              data = urllib.parse.urlencode(dict(chat_id=e['TG_CHAT'],text=msg)).encode()
+              with urllib.request.urlopen('https://api.telegram.org/bot'+e['TG_TOKEN']+'/sendMessage',data,timeout=15) as r:
+                  if not json.load(r)['ok']:
+                      raise ValueError()
+          except Exception:
+              raise SystemExit('Falló el envío de Telegram') from None
+          PY
