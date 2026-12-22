@@ -19,3 +19,11 @@ assert.equal((await (await call('FerSau_Agente.json')).json()).active,false)
 const page=await (await call('vincular')).text()
 new Function(page.split('<script>')[1].split('</script>')[0])
 console.log('OK')
+for(const n of JSON.parse(flow).nodes){
+ const p=n.parameters
+ if(!p.url)continue
+ const localPost=p.url.startsWith('http://127.0.0.1:8800/')&&p.method==='POST'
+ const h=p.headerParameters?.parameters||[]
+ assert.equal(!!p.sendHeaders&&h.some(a=>a.name==='X-Homedroid-Request'&&a.value==='1'),localPost)
+ if(n.name==='Cerrar sesión')assert(h.some(a=>a.name==='Cookie'))
+}
