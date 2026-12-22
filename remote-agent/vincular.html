@@ -1,0 +1,19 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FerSau · Vincular vivo</title><style>
+body{background:#0b1626;color:#e8f1fc;font:17px/1.5 system-ui;max-width:33rem;margin:auto;padding:24px}h1{line-height:1.1}small,a{color:#63e6d7}section{background:#18283d;padding:16px;margin:16px 0;border-radius:16px}button,.btn{color:#092831;background:#62ead6;padding:14px;border:0;border-radius:10px;font:bold 16px system-ui;display:block;text-decoration:none;text-align:center;width:100%;box-sizing:border-box}code{overflow-wrap:anywhere;color:#95eef0}h2{font-size:18px;margin-top:0}footer{margin-top:22px;font-size:14px}
+</style><small>FERSAU / REMOTE AGENT</small><h1>Vincular el vivo</h1>
+La clave se genera en esta pestaña. Mantenla abierta hasta guardar la credencial en n8n. Si recargas, se generará otra.
+<section><h2>1 · Comparte solo esta huella</h2><p>Envíala al chat para autorizar al emisor. Por sí sola no permite enviar ni leer datos.</p><p><code id="hash">Generando…</code></p><button id="copy" disabled>Copiar huella pública</button></section>
+<section><h2>2 · Importa el agente</h2><a class="btn" href="/FerSau_Agente.json" download>Descargar flujo para n8n</a><p>Importa el JSON en un flujo nuevo. En Acceso lector selecciona tu credencial de lectura de HomeDroid. Si falta, créala únicamente en n8n con Custom Auth y restricción a 127.0.0.1.</p></section>
+<section><h2>3 · Guarda la clave en n8n</h2>En Enviar a FerSau crea una credencial Header Auth. Nombre de cabecera <b>Authorization</b>. Pega en Value el contenido del siguiente botón, que incluye Bearer. Restringe el dominio a <code>fersau-remote-agent.fullertonchile.workers.dev</code>.<p><button id="secret" disabled>Copiar clave privada para n8n</button></p>Nunca la pegues en el chat. Después de guardarla, vuelve a copiar la huella pública para sustituir la clave en el portapapeles.</section>
+Prueba una vez después de recibir la confirmación de autorización. Deja el flujo sin publicar hasta verificar la muestra.
+<footer>Desarrollado por <a href="https://www.instagram.com/webdesing.fersau/" rel="noreferrer">@webdesing.fersau</a></footer>
+<script>
+(async()=>{
+const hex=a=>Array.from(a,n=>n.toString(16).padStart(2,'0')).join(''),token=hex(crypto.getRandomValues(new Uint8Array(32))),fingerprint=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));
+document.querySelector('#hash').textContent=fingerprint;
+for(const [id,v] of [['copy',fingerprint],['secret','Bearer '+token]]){
+const b=document.getElementById(id); b.disabled=false;b.onclick=async()=>{try{await navigator.clipboard.writeText(v);b.textContent=id==='copy'?'Huella pública copiada':'Clave copiada · Solo para n8n'}catch{b.textContent='Permite copiar en Chrome y vuelve a pulsar'}}
+}
+})()
+</script></html>
