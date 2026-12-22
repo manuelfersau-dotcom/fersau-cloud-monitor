@@ -9,10 +9,13 @@ export default {async fetch(r,e){
  if(r.method==='GET'&&path==='/vincular')return new Response(page,{headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}})
  if(r.method==='GET'&&path==='/FerSau_Agente.json')return new Response(JSON.stringify(flow),{headers:{...headers,'content-type':'application/json','content-disposition':'attachment; filename="FerSau_Agente.json"'}})
  if(path!=='/v1/muestra'||r.method!=='POST')return json({error:'ruta'},404)
- const key=/^Bearer ([a-f0-9]{64})$/.exec(r.headers.get('authorization')||'')?.[1]
- if(!key||!e.FINGERPRINT)return json({error:'sin autorización'},401)
+ const auth=r.headers.get('authorization')
+ if(!auth)return json({error:'F01 · Falta Authorization'},401)
+ const key=/^Bearer ([a-f0-9]{64})$/.exec(auth)?.[1]
+ if(!key)return json({error:'F02 · Formato de Authorization incorrecto'},401)
+ if(!e.FINGERPRINT)return json({error:'F04 · Vinculación pendiente'},401)
  const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))
- if(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==e.FINGERPRINT)return json({error:'sin autorización'},401)
+ if(Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('')!==e.FINGERPRINT)return json({error:'F03 · La clave no coincide con la huella vinculada'},401)
  if(!/^application\/json\b/i.test(r.headers.get('content-type')||'')||!(Number(r.headers.get('content-length'))>0&&Number(r.headers.get('content-length'))<=4096))return json({error:'formato'},400)
  const d=await r.json().catch(()=>null)
  if(d?.equipo!=='V2058'||typeof d.n8n!=='boolean'||typeof d.cargando!=='boolean'||!Number.isFinite(d.bateria))return json({error:'muestra'},422)
