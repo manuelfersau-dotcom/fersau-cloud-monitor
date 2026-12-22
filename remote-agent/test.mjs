@@ -27,3 +27,10 @@ for(const n of JSON.parse(flow).nodes){
  assert.equal(!!p.sendHeaders&&h.some(a=>a.name==='X-Homedroid-Request'&&a.value==='1'),localPost)
  if(n.name==='Cerrar sesión')assert(h.some(a=>a.name==='Cookie'))
 }
+for(const [auth,code] of [['','F01'],['Bearer Bearer '+key,'F02'],['Bearer '+'b'.repeat(64),'F03']]){
+ const r=await call('v1/muestra',{method:'POST',headers:auth?{Authorization:auth}:{}})
+ assert.equal(r.status,401)
+ assert((await r.json()).error.startsWith(code))
+}
+assert.equal(rows.length,1)
+console.log('F01-F03 OK')
