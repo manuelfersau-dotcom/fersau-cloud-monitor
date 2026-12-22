@@ -33,6 +33,34 @@ def lock():
         raise RuntimeError()
 
 
+def notify_center():
+    if E.get("GITHUB_ACTIONS") != "true" or not all(E.get(k) for k in ("TG_TOKEN", "TG_CHAT", "WRITE_KEY")):
+        return
+    endpoint = PANEL.removesuffix("/status") + "/center-events"
+    headers = {"Authorization": "Bearer " + E["WRITE_KEY"], "User-Agent": "FersauMonitor"}
+    try:
+        with net.urlopen(net.Request(endpoint, b"", headers), timeout=8) as response:
+            batch = json.load(response)
+        if not batch.get("lines"):
+            return
+        message = "FerSau Control Center\n" + "\n".join(batch["lines"])
+        request = net.Request(
+            "https://api.telegram.org/bot" + E["TG_TOKEN"] + "/sendMessage",
+            json.dumps({"chat_id": E["TG_CHAT"], "text": message}).encode(),
+            {"Content-Type": "application/json"},
+        )
+        with net.urlopen(request, timeout=8) as response:
+            if not json.load(response).get("ok"):
+                raise RuntimeError()
+        headers["X-Confirm"] = "1"
+        with net.urlopen(net.Request(endpoint, batch["key"].encode(), headers), timeout=8) as response:
+            if not json.load(response).get("ok"):
+                raise RuntimeError()
+        print("Control Center · avisos entregados")
+    except Exception as err:
+        print("Control Center · entrega pendiente", type(err).__name__)
+
+
 def report(state):
     messages = dict(
         WAIT="Sin capacidad en Santiago.",
@@ -254,6 +282,7 @@ if __name__ == "__main__":
         print(type(err).__name__)
         state = "ERROR"
     report(state)
+    notify_center()
     if state == "WAIT" and (E.get("GITHUB_ACTIONS") == "true" or E.get("AUDIT") == "YES"):
         audit(oci.core.ComputeClient(cfg), oci.limits.LimitsClient(cfg), s)
     sys.exit(int(state in ("STOP", "LIMIT", "ERROR", "LOCKED")))
