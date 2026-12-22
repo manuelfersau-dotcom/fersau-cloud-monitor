@@ -92,7 +92,16 @@
         "genericAuthType": "httpCustomAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{}"
+        "jsonBody": "{}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Homedroid-Request",
+              "value": "1"
+            }
+          ]
+        }
       }
     },
     {
@@ -165,6 +174,10 @@
             {
               "name": "Cookie",
               "value": "={{ (()=>{const a=$('Acceso lector').first().json;const c=[a.headers['set-cookie']].flat().find(v=>v?.startsWith('homedroid_session='));if(a.body.role!=='viewer'||!c)throw new Error('Usa solo Viewer password');return c.split(';')[0]})() }}"
+            },
+            {
+              "name": "X-Homedroid-Request",
+              "value": "1"
             }
           ]
         },
