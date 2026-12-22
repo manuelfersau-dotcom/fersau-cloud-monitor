@@ -1,0 +1,328 @@
+{
+  "name": "FerSau · Monitor del vivo 2.0",
+  "nodes": [
+    {
+      "name": "Probar ahora",
+      "id": "2357c737-82ea-4105-a72d-bf804741fe42",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Cada 5 minutos",
+      "id": "dff488e1-4af1-433e-9d59-2bbe086c4adb",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        190
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Estado n8n",
+      "id": "8902ab79-54ee-4cef-81b2-e228b60b2e75",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        210,
+        80
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:5678/healthz/readiness",
+        "options": {
+          "timeout": 9000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Acceso lector",
+      "id": "985e9ad4-f40f-4d8f-b6a8-e036732e68df",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        420,
+        80
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8800/api/login",
+        "options": {
+          "timeout": 9000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      }
+    },
+    {
+      "name": "Estado vivo",
+      "id": "fa778894-8ae3-4129-aab8-183a8c0aef36",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        630,
+        80
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8800/api/status",
+        "options": {
+          "timeout": 9000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Cookie",
+              "value": "={{ (()=>{const a=$('Acceso lector').first().json;const c=[a.headers['set-cookie']].flat().find(v=>v?.startsWith('homedroid_session='));if(a.body.role!=='viewer'||!c)throw new Error('Usa solo Viewer password');return c.split(';')[0]})() }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Cerrar sesión",
+      "id": "4da938ca-06c1-4ad9-971d-7986a5f44353",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        80
+      ],
+      "parameters": {
+        "url": "http://127.0.0.1:8800/api/logout",
+        "options": {
+          "timeout": 9000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Cookie",
+              "value": "={{ (()=>{const a=$('Acceso lector').first().json;const c=[a.headers['set-cookie']].flat().find(v=>v?.startsWith('homedroid_session='));if(a.body.role!=='viewer'||!c)throw new Error('Usa solo Viewer password');return c.split(';')[0]})() }}"
+            }
+          ]
+        },
+        "method": "POST"
+      }
+    },
+    {
+      "name": "Resultado",
+      "id": "822cb4ac-19e0-416e-b4b3-e7a78f0ceb2b",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1050,
+        80
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify((function summary(d,ready,logout,now){\nif(!d||d.role!=='viewer'||!Number.isFinite(d.battery)||d.battery<0||d.battery>100)throw Error('Revisar Estado vivo y permiso de lectura')\nconst alerts=[],num=v=>Number.isFinite(v)?v:null\nif(ready!==200)alerts.push('Revisar n8n')\nif(logout!==200)alerts.push('Revisar cierre de sesión')\nif(d.battery<=30&&!d.charging)alerts.push('Conectar cargador')\nif(d.battery>=80&&d.charging)alerts.push('Desconectar cargador')\nif(d.hot||d.batteryTemp>=40)alerts.push('Revisar temperatura')\nif(d.storageFreeMb!=null&&d.storageFreeMb<5120)alerts.push('Espacio bajo')\nreturn {equipo:'V2058',fecha:now,n8n:ready===200,bateria:d.battery,cargando:d.charging,temperaturaC:num(d.batteryTemp),cpuHomeDroid:num(d.metrics?.cpu),ramLibreMB:num(d.ramFreeMb),ramTotalMB:num(d.ramTotalMb),espacioLibreMB:num(d.storageFreeMb),espacioTotalMB:num(d.storageTotalMb),alertas:alerts}\n})($('Estado vivo').first().json.body,$('Estado n8n').first().json.statusCode,$json.statusCode,$now.setZone(\"America/Santiago\").toISO())) }}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Enviar a FerSau",
+      "id": "523790e5-364f-4553-a8f6-714533d1c3b8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1270,
+        80
+      ],
+      "parameters": {
+        "url": "https://monitor.invalid/vivo",
+        "options": {
+          "timeout": 9000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": false,
+              "responseFormat": "json"
+            }
+          }
+        },
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}"
+      },
+      "disabled": true
+    },
+    {
+      "name": "Guía",
+      "id": "61ed9647-a999-4743-a6ba-28d380f11ae2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        -220
+      ],
+      "parameters": {
+        "width": 1000,
+        "height": 200,
+        "content": "## FerSau · Monitor del vivo 2.0 · Prueba local\nAcceso lector → Custom Auth → {\"body\":{\"password\":\"CLAVE_DE_LECTOR\"}}. Usa solo la clave Viewer de HomeDroid. No compartas la salida del acceso.\nPrueba manual → Resultado. Deja desactivado el envío hasta configurar el receptor privado.\nDesarrollado por [@webdesing.fersau](https://www.instagram.com/webdesing.fersau/)"
+      }
+    }
+  ],
+  "connections": {
+    "Probar ahora": {
+      "main": [
+        [
+          {
+            "node": "Estado n8n",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cada 5 minutos": {
+      "main": [
+        [
+          {
+            "node": "Estado n8n",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado n8n": {
+      "main": [
+        [
+          {
+            "node": "Acceso lector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acceso lector": {
+      "main": [
+        [
+          {
+            "node": "Estado vivo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado vivo": {
+      "main": [
+        [
+          {
+            "node": "Cerrar sesión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cerrar sesión": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado": {
+      "main": [
+        [
+          {
+            "node": "Enviar a FerSau",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Santiago",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  }
+}
