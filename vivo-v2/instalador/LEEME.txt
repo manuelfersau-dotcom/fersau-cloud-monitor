@@ -1,0 +1,15 @@
+FerSau 2.1 · Prueba local en el vivo Y53s
+Desarrollado por @webdesing.fersau https://www.instagram.com/webdesing.fersau/
+
+1. Extrae FerSau.py directamente en Descargas del vivo. Usa Termux en el vivo, con HomeDroid y n8n iniciados. No ejecutes en el HONOR. No necesita root.
+2. En Termux escribe
+pkg install python
+termux-setup-storage
+Acepta el permiso de archivos. Si ya dispones de Python 3 y acceso a Descargas puedes omitir estos pasos.
+3. Ejecuta
+python ~/storage/downloads/FerSau.py
+Si extrajiste dentro de una subcarpeta, mueve FerSau.py directamente a Descargas.
+4. Introduce la clave de lector, sin comillas. No se verá mientras escribes. El instalador consulta el estado y cierra la sesión. Puedes detenerte aquí con Enter.
+5. Para crear el borrador, en el navegador del vivo abre http://127.0.0.1:5678 y en Settings → n8n API crea una clave temporal. Si tienes selección de permisos limita a lectura y creación de workflows y credenciales. La clave puede tener permisos amplios. No la envíes por chat. Vuelve a Termux, responde s y pega la clave. Revócala al terminar incluso si falla.
+6. En n8n revisa FerSau · Vivo 2.1 local. Verifica que Acceso lector tiene la credencial y la restricción 127.0.0.1, zona America/Santiago, sin guardado de ejecuciones o progreso. Prueba una vez. Comparte solo Resultado. No publiques hasta verificar. Si falla la creación del flujo tras guardar la credencial, úsala en Acceso lector del borrador 2.0. No repitas intentos a ciegas.
+7. Para retirar la prueba elimina solo el borrador 2.1 y la credencial nueva si ya no está en uso. No modifica los flujos anteriores.
